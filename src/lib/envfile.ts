@@ -29,9 +29,9 @@ export const ENV_KEYS: Record<string, Spec> = {
     label: "Database connection string", secret: true,
     check: (v) =>
       !/^postgres(ql)?:\/\/[^\s]+@[^\s]+$/.test(v) ? "Starts with postgresql:// (copy the Session pooler URI)"
-        : /\[YOUR-PASSWORD\]/i.test(v) ? "Type your database password in the box below" : null,
+        : /\[YOUR-(DATABASE-)?PASSWORD\]/i.test(v) ? "Type your database password in the box below" : null,
   },
-  // Never saved: validate() puts it into SUPABASE_DB_URL's [YOUR-PASSWORD], so nobody edits the string by hand.
+  // Never saved: validate() puts it into SUPABASE_DB_URL's [YOUR-PASSWORD] (Supabase now writes [YOUR-DATABASE-PASSWORD]), so nobody edits the string by hand.
   SUPABASE_DB_PASSWORD: { label: "Database password", secret: true, check: () => null },
   BROKE_COUNTRY: { label: "Country", secret: false, check: (v) => (/^[A-Z]{2}$/.test(v) ? null : "A two-letter country code") },
   PLAID_CLIENT_ID: { label: "Client ID", secret: false, check: (v) => (/^[a-f0-9]{24}$/.test(v) ? null : "24 letters and numbers, from Plaid → Developers → Keys") },
@@ -92,7 +92,7 @@ export function supabaseUrl(v: string) {
 export function validate(input: Record<string, unknown>): { clean: Record<string, string>; errors: Record<string, string> } {
   const { SUPABASE_DB_PASSWORD: pw, ...updates } = input;
   if (typeof pw === "string" && pw && typeof updates.SUPABASE_DB_URL === "string")
-    updates.SUPABASE_DB_URL = updates.SUPABASE_DB_URL.replace(/\[YOUR-PASSWORD\]/gi, encodeURIComponent(pw));
+    updates.SUPABASE_DB_URL = updates.SUPABASE_DB_URL.replace(/\[YOUR-(DATABASE-)?PASSWORD\]/gi, encodeURIComponent(pw));
   const clean: Record<string, string> = {};
   const errors: Record<string, string> = {};
   for (const [k, raw] of Object.entries(updates)) {
@@ -123,7 +123,7 @@ export function writeEnvLocal(updates: Record<string, string>, dir = process.cwd
 }
 
 // What the page may see about a value: whether it's set, and the last 4 characters of non-secret ones.
-export const isPlaceholder = (v?: string) => !v || /^your[_-]|your-project|YOUR-PASSWORD/.test(v);
+export const isPlaceholder = (v?: string) => !v || /^your[_-]|your-project|YOUR-(DATABASE-)?PASSWORD/.test(v);
 export function describe(env: Record<string, string | undefined>) {
   return Object.fromEntries(
     Object.entries(ENV_KEYS).map(([k, s]) => {

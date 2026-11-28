@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
 
 // Same rule as lib/setup.ts isSet (kept inline: middleware can't import server-only code).
-const isSet = (v?: string) => !!v && !/^your[_-]|your-project|YOUR-PASSWORD/.test(v);
+const isSet = (v?: string) => !!v && !/^your[_-]|your-project|YOUR-(DATABASE-)?PASSWORD/.test(v);
 const toSetup = (request: NextRequest) => {
   const url = request.nextUrl.clone();
   url.pathname = "/setup";

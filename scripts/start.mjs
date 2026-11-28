@@ -45,7 +45,7 @@ for (const f of [".env", ".env.local"]) {
   if (!existsSync(f)) continue;
   for (const m of readFileSync(f, "utf8").matchAll(/^([A-Z0-9_]+)=(.*)$/gm)) env[m[1]] = m[2].trim();
 }
-const isSet = (v) => !!v && !/^your[_-]|your-project|YOUR-PASSWORD/.test(v); // same rule as lib/setup.ts
+const isSet = (v) => !!v && !/^your[_-]|your-project|YOUR-(DATABASE-)?PASSWORD/.test(v); // same rule as lib/setup.ts
 const ready = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY"].every((k) => isSet(env[k]));
 
 // The first port that is free or already running broke. Something else on 3000 (another dev server, a video render)

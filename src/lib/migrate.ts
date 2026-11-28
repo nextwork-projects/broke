@@ -64,7 +64,7 @@ async function run(exec: Exec, files: string[], apply: boolean): Promise<Migrati
 export async function migrate({ apply = true }: { apply?: boolean } = {}): Promise<MigrationResult> {
   const files = await migrationFiles();
   const url = process.env.SUPABASE_DB_URL;
-  if (!url || /YOUR-PASSWORD|your_/i.test(url)) {
+  if (!url || /YOUR-(DATABASE-)?PASSWORD|your_/i.test(url)) {
     // No connection string: use the "Connect Supabase" sign-in when this computer has one.
     const env = process.env; // an alias: Next inlines process.env.NEXT_PUBLIC_* at build time, this reads it live
     const ref = refFromUrl(env.NEXT_PUBLIC_SUPABASE_URL) ?? savedRef();

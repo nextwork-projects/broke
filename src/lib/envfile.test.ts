@@ -54,3 +54,8 @@ const db = validate({ SUPABASE_DB_URL: "postgresql://postgres.abc:[YOUR-PASSWORD
 assert.equal(db.clean.SUPABASE_DB_URL, "postgresql://postgres.abc:p%40ss%20w%2Frd@aws-0-us-east-1.pooler.supabase.com:5432/postgres");
 assert.equal("SUPABASE_DB_PASSWORD" in db.clean, false);
 assert.ok(validate({ SUPABASE_DB_URL: "postgresql://postgres.abc:[YOUR-PASSWORD]@h.pooler.supabase.com:5432/postgres" }).errors.SUPABASE_DB_URL);
+
+// Supabase's Connect dialog now writes [YOUR-DATABASE-PASSWORD]: the password goes in there too.
+const db2 = validate({ SUPABASE_DB_URL: "postgresql://postgres.abc:[YOUR-DATABASE-PASSWORD]@aws-1-eu-west-1.pooler.supabase.com:5432/postgres", SUPABASE_DB_PASSWORD: "p@ss w/rd" });
+assert.equal(db2.clean.SUPABASE_DB_URL, "postgresql://postgres.abc:p%40ss%20w%2Frd@aws-1-eu-west-1.pooler.supabase.com:5432/postgres");
+assert.ok(validate({ SUPABASE_DB_URL: "postgresql://postgres.abc:[YOUR-DATABASE-PASSWORD]@h.pooler.supabase.com:5432/postgres" }).errors.SUPABASE_DB_URL);
