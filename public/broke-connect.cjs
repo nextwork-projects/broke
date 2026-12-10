@@ -4,7 +4,9 @@
 const { spawn, execFile } = require("node:child_process");
 const { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const { homedir } = require("node:os");
-const { join } = require("node:path");
+const { delimiter, dirname, join } = require("node:path");
+
+const WIN = process.platform === "win32";
 
 const site = (process.argv[2] || "").replace(/\/$/, "");
 const code = process.argv[3];
@@ -19,22 +21,45 @@ mkdirSync(WORK, { recursive: true });
 
 // Only what the AI apps need to find their login. Drops API keys, which would switch them to API billing.
 const env = { HOME: homedir(), PATH: process.env.PATH, LANG: process.env.LANG || "en_US.UTF-8" };
-for (const k of ["USER", "LOGNAME", "TMPDIR", "SHELL"]) if (process.env[k]) env[k] = process.env[k];
+const KEEP = ["USER", "LOGNAME", "TMPDIR", "SHELL"];
+// Windows programs also need these to find the user's folders, temp folder and system files. Claude Code needs Git Bash.
+if (WIN) KEEP.push("USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "ProgramData", "ProgramFiles", "CLAUDE_CODE_GIT_BASH_PATH");
+for (const k of KEEP) if (process.env[k]) env[k] = process.env[k];
+
 const findBin = (name) => {
-  const dirs = [...(process.env.PATH || "").split(":"), join(homedir(), ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", join(homedir(), ".npm-global/bin")];
-  return dirs.map((d) => join(d, name)).find((p) => existsSync(p)) || null;
+  const extra = WIN ? [join(homedir(), ".local", "bin"), process.env.APPDATA && join(process.env.APPDATA, "npm"), join(homedir(), ".opencode", "bin")]
+    : [join(homedir(), ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", join(homedir(), ".npm-global/bin")];
+  const dirs = [...(process.env.PATH || "").split(delimiter), ...extra].filter(Boolean);
+  // On Windows, skip the extensionless file npm also makes: it's a shell script for Git Bash.
+  const names = WIN ? [`${name}.exe`, `${name}.cmd`] : [name];
+  for (const d of dirs) for (const n of names) if (existsSync(join(d, n))) return join(d, n);
+  return null;
 };
+
+// How to start an app with no shell. Windows only starts a .cmd through cmd.exe, which would read the question as
+// commands. npm's .cmd just runs a script with node (or an .exe), so run that directly. Anything else isn't used.
+function findApp(name) {
+  const bin = findBin(name);
+  if (!bin || !/\.cmd$/i.test(bin)) return bin && { cmd: bin, pre: [] };
+  const m = readFileSync(bin, "utf8").match(/"%dp0%\\([^"]+)"\s+%\*/);
+  const target = m && join(dirname(bin), m[1]);
+  if (!target || !existsSync(target)) return null;
+  return /\.exe$/i.test(target) ? { cmd: target, pre: [] } : { cmd: process.execPath, pre: [target] };
+}
+const start = (app, args, opts) => spawn(app.cmd, [...app.pre, ...args], { ...opts, windowsHide: true });
+// Stop the app and anything it started. On Windows, killing npm's node wrapper alone would leave the real app running.
+const end = (child) => (WIN && child.pid ? execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], () => {}) : child.kill());
 const OPENCODE_ENV = {
   ...env, XDG_CONFIG_HOME: join(HOME, "opencode-config"), OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_DISABLE_EXTERNAL_SKILLS: "1", OPENCODE_DISABLE_PROJECT_CONFIG: "1",
   OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_DEFAULT_PLUGINS: "1", OPENCODE_CONFIG_CONTENT: JSON.stringify({ share: "disabled", autoupdate: false, mcp: {}, permission: { "*": "deny" } }),
 };
-const output = (bin, args, e) => new Promise((res) => execFile(bin, args, { env: e, timeout: 8000 }, (err, out) => res(err ? "" : String(out))));
+const output = (app, args, e) => new Promise((res) => execFile(app.cmd, [...app.pre, ...args], { env: e, timeout: 8000, windowsHide: true }, (err, out) => res(err ? "" : String(out))));
 
 async function findClis() {
   const clis = [];
-  const claude = findBin("claude");
+  const claude = findApp("claude");
   if (claude && /"loggedIn":\s*true/.test(await output(claude, ["auth", "status"], env))) clis.push({ id: "claude" });
-  const opencode = findBin("opencode");
+  const opencode = findApp("opencode");
   const models = opencode ? (await output(opencode, ["models"], OPENCODE_ENV)).split("\n").map((s) => s.trim()).filter(Boolean) : [];
   if (models.length) clis.push({ id: "opencode", models });
   return clis;
@@ -46,8 +71,8 @@ const safeModel = (m) => (typeof m === "string" && /^[\w][\w.:/-]*$/.test(m) ? m
 function runClaude(job, onText, stop) {
   const model = safeModel(job.model);
   const args = ["-p", "--output-format", "text", "--no-session-persistence", "--restricted", "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--permission-mode", "dontAsk", ...(model ? ["--model", model] : [])];
-  const child = spawn(findBin("claude"), args, { cwd: WORK, env, stdio: ["pipe", "pipe", "ignore"] });
-  stop(() => child.kill());
+  const child = start(findApp("claude"), args, { cwd: WORK, env, stdio: ["pipe", "pipe", "ignore"] });
+  stop(() => end(child));
   child.stdin.end(job.prompt);
   let wrote = false;
   child.stdout.on("data", (d) => { wrote = true; onText(d.toString()); });
@@ -57,15 +82,15 @@ function runClaude(job, onText, stop) {
 function runOpencode(job, onText, stop) {
   const model = safeModel(job.model);
   if (!model) return Promise.resolve(false);
-  const child = spawn(findBin("opencode"), ["run", job.prompt, "--format", "json", "--print-logs", "--log-level", "ERROR", "-m", model], { cwd: WORK, env: OPENCODE_ENV, stdio: ["ignore", "pipe", "pipe"] });
-  stop(() => child.kill());
+  const child = start(findApp("opencode"), ["run", job.prompt, "--format", "json", "--print-logs", "--log-level", "ERROR", "-m", model], { cwd: WORK, env: OPENCODE_ENV, stdio: ["ignore", "pipe", "pipe"] });
+  stop(() => end(child));
   let wrote = false, buf = "";
   // A rate limit or sign-in error: opencode would wait forever, so stop it and say why.
   child.stderr.on("data", (d) => {
     const t = d.toString();
     if (!/level=ERROR/.test(t)) return;
     if (!wrote && /usage limit|rate limit|429/i.test(t)) { onText(`${model} hit its usage limit. Pick another model or try again later.`); wrote = true; }
-    child.kill();
+    end(child);
   });
   child.stdout.on("data", (d) => {
     buf += d.toString();
@@ -75,7 +100,7 @@ function runOpencode(job, onText, stop) {
       try { ev = JSON.parse(buf.slice(0, nl)); } catch {}
       buf = buf.slice(nl + 1);
       if (ev?.type === "text" && ev.part?.text) { onText((wrote ? "\n\n" : "") + ev.part.text); wrote = true; }
-      if (ev?.type === "step_finish" && ev.part?.reason !== "tool-calls") child.kill(); // opencode doesn't exit by itself
+      if (ev?.type === "step_finish" && ev.part?.reason !== "tool-calls") end(child); // opencode doesn't exit by itself
     }
   });
   return new Promise((res) => child.on("close", () => res(wrote)));

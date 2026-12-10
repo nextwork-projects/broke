@@ -42,7 +42,9 @@ export function ConnectAI({ initial, choice: saved, hosted, connected, failed }:
     if (!res.ok) return setHelperCmd("");
     const { code } = (await res.json()) as { code: string };
     const site = window.location.origin;
-    setHelperCmd(`curl -fsSL ${site}/broke-connect.cjs | node - ${site} ${code}`);
+    // On Windows, plain curl is a different command in PowerShell. curl.exe is the real one in every Windows shell.
+    const curl = /Windows/.test(navigator.userAgent) ? "curl.exe" : "curl";
+    setHelperCmd(`${curl} -fsSL ${site}/broke-connect.cjs | node - ${site} ${code}`);
   }
 
   const row = (p: Provider) => (
